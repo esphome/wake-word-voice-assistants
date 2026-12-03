@@ -5,7 +5,7 @@ substitutions:
 esphome:
   name: ${name}
   friendly_name: ${friendly_name}
-  min_version: 2026.6.0
+  min_version: 2026.11.0
   on_boot:
     - priority: 700
       then:
@@ -28,10 +28,10 @@ esp32:
   board: esp32-s3-devkitc-1
   variant: esp32s3
   flash_size: 16MB
+  cpu_frequency: 240MHZ
   framework:
     type: esp-idf
     sdkconfig_options:
-      CONFIG_ESP32S3_DEFAULT_CPU_FREQ_240: "y"
       CONFIG_ESP32S3_DATA_CACHE_64KB: "y"
       CONFIG_SPIRAM_FETCH_INSTRUCTIONS: "y"
       CONFIG_SPIRAM_RODATA: "y"
@@ -62,22 +62,6 @@ wifi:
   ap:
 
 captive_portal:
-
-# --- Preview components: REMOVE this block once these PRs land in an ESPHome release ---
-# The ST77916 "ESP-VOCAT" display model and the bq27220 battery gauge are not yet
-# part of a stable ESPHome release. Until they merge, pull them straight from the
-# open PRs so this config builds and flashes today:
-#   - Display (mipi_spi model): https://github.com/esphome/esphome/pull/17679
-#   - Battery gauge (bq27220):  https://github.com/esphome/esphome/pull/17702
-# After both are merged and released, delete this whole `external_components:`
-# block — the components will be built in and no external source is needed.
-external_components:
-  - source: github://pr#17702
-    components: [bq27220]
-    refresh: 1h
-  - source: github://pr#17679
-    components: [mipi_spi]
-    refresh: 1h
 
 audio:
   codecs:
@@ -613,14 +597,9 @@ output:
       number: GPIO43
       inverted: true
 
-# SD card slot — 1-bit SDIO (supports up to 32 GB microSD)
-# Waiting on ESPHome PR #17339 (sd_storage) which depends on the storage
-# architecture PRs #17272 and #17396 before it can be merged.
-# sd_mmc_card:
-#   clk_pin: GPIO16
-#   cmd_pin: GPIO17
-#   data0_pin: GPIO38
-#   mode_1bit: true
+# SD card slot — 1-bit SDIO (supports up to 32 GB microSD).
+# ESPHome has no built-in SD card component yet. Pins for reference:
+#   CLK = GPIO16, CMD = GPIO38, DAT0 = GPIO17
 
 # Magnetic connector UART (5 V + serial, for expansion accessories)
 # v1.2: U1RXD = GPIO4, U1TXD = GPIO5
