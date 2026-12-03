@@ -597,10 +597,6 @@ output:
       number: GPIO43
       inverted: true
 
-# SD card slot — 1-bit SDIO (supports up to 32 GB microSD).
-# ESPHome has no built-in SD card component yet. Pins for reference:
-#   CLK = GPIO16, CMD = GPIO38, DAT0 = GPIO17
-
 # Magnetic connector UART (5 V + serial, for expansion accessories)
 # v1.2: U1RXD = GPIO4, U1TXD = GPIO5
 uart:
