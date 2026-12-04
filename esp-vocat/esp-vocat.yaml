@@ -1,11 +1,38 @@
 substitutions:
   name: esp-vocat
   friendly_name: ESP-VoCat
+  loading_illustration_file: https://github.com/esphome/wake-word-voice-assistants/raw/main/casita/loading_320_240.png
+  idle_illustration_file: https://github.com/esphome/wake-word-voice-assistants/raw/main/casita/idle_320_240.png
+  listening_illustration_file: https://github.com/esphome/wake-word-voice-assistants/raw/main/casita/listening_320_240.png
+  thinking_illustration_file: https://github.com/esphome/wake-word-voice-assistants/raw/main/casita/thinking_320_240.png
+  replying_illustration_file: https://github.com/esphome/wake-word-voice-assistants/raw/main/casita/replying_320_240.png
+  error_illustration_file: https://github.com/esphome/wake-word-voice-assistants/raw/main/casita/error_320_240.png
+  timer_finished_illustration_file: https://github.com/esphome/wake-word-voice-assistants/raw/main/casita/timer_finished_320_240.png
+
+  loading_illustration_background_color: "000000"
+  idle_illustration_background_color: "000000"
+  listening_illustration_background_color: "FFFFFF"
+  thinking_illustration_background_color: "FFFFFF"
+  replying_illustration_background_color: "FFFFFF"
+  error_illustration_background_color: "000000"
+
+  voice_assist_idle_phase_id: "1"
+  voice_assist_listening_phase_id: "2"
+  voice_assist_thinking_phase_id: "3"
+  voice_assist_replying_phase_id: "4"
+  voice_assist_not_ready_phase_id: "10"
+  voice_assist_error_phase_id: "11"
+  voice_assist_muted_phase_id: "12"
+  voice_assist_timer_finished_phase_id: "20"
+
+  font_glyphsets: "GF_Latin_Core"
+  font_family: Figtree
 
 esphome:
   name: ${name}
   friendly_name: ${friendly_name}
   min_version: 2026.11.0
+  name_add_mac_suffix: true
   on_boot:
     - priority: 700
       then:
@@ -19,6 +46,16 @@ esphome:
             gpio_set_direction(GPIO_NUM_15, GPIO_MODE_OUTPUT);
             gpio_set_level(GPIO_NUM_15, 1);
             vTaskDelay(pdMS_TO_TICKS(50));
+    - priority: 600
+      then:
+        - script.execute: draw_display
+        - delay: 30s
+        - if:
+            condition:
+              lambda: return id(init_in_progress);
+            then:
+              - lambda: id(init_in_progress) = false;
+              - script.execute: draw_display
     # Start the backlight inactivity timer after boot (dims 15s later if idle).
     - priority: -100
       then:
@@ -54,14 +91,28 @@ power_supply:
 logger:
 
 api:
+  on_client_connected:
+    - script.execute: draw_display
+  on_client_disconnected:
+    - script.execute: draw_display
 
 ota:
   - platform: esphome
+    id: ota_esphome
 
 wifi:
   ap:
+  on_connect:
+    - script.execute: draw_display
+  on_disconnect:
+    - script.execute: draw_display
 
 captive_portal:
+
+button:
+  - platform: factory_reset
+    id: factory_reset_btn
+    internal: true
 
 audio:
   codecs:
@@ -75,13 +126,78 @@ spi:
     clk_pin: GPIO18
     data_pins: [GPIO46, GPIO13, GPIO11, GPIO12]
 
-# ST77916 360×360 QSPI display (ESP-VoCat v1.2)
+# ST77916 360×360 round QSPI display (ESP-VoCat v1.2). Same pages as the S3-Box
+# configs; images, text boxes and the timer bar are sized to fit inside the circle.
 display:
   - platform: mipi_spi
     id: round_display
     spi_id: qspi_bus
     model: ESP-VOCAT
     update_interval: never
+    pages:
+      - id: idle_page
+        lambda: |-
+          it.fill(id(idle_color));
+          it.image(it.get_width() / 2, it.get_height() / 2, id(casita_idle), ImageAlign::CENTER);
+          id(draw_timer_timeline).execute();
+          id(draw_active_timer_widget).execute();
+          id(draw_battery).execute(false);
+      - id: listening_page
+        lambda: |-
+          it.fill(id(listening_color));
+          it.image(it.get_width() / 2, it.get_height() / 2, id(casita_listening), ImageAlign::CENTER);
+          id(draw_timer_timeline).execute();
+          id(draw_battery).execute(true);
+      - id: thinking_page
+        lambda: |-
+          it.fill(id(thinking_color));
+          it.image(it.get_width() / 2, it.get_height() / 2, id(casita_thinking), ImageAlign::CENTER);
+          it.filled_rectangle(70, 44, 220, 28, Color::WHITE);
+          it.rectangle(70, 44, 220, 28, Color::BLACK);
+          it.printf(180, 58, id(font_request), Color::BLACK, TextAlign::CENTER, "%s", id(text_request).state.c_str());
+          id(draw_timer_timeline).execute();
+          id(draw_battery).execute(true);
+      - id: replying_page
+        lambda: |-
+          it.fill(id(replying_color));
+          it.image(it.get_width() / 2, it.get_height() / 2, id(casita_replying), ImageAlign::CENTER);
+          it.filled_rectangle(70, 44, 220, 28, Color::WHITE);
+          it.rectangle(70, 44, 220, 28, Color::BLACK);
+          it.filled_rectangle(70, 288, 220, 28, Color::WHITE);
+          it.rectangle(70, 288, 220, 28, Color::BLACK);
+          it.printf(180, 58, id(font_request), Color::BLACK, TextAlign::CENTER, "%s", id(text_request).state.c_str());
+          it.printf(180, 302, id(font_response), Color::BLACK, TextAlign::CENTER, "%s", id(text_response).state.c_str());
+          id(draw_timer_timeline).execute();
+          id(draw_battery).execute(true);
+      - id: timer_finished_page
+        lambda: |-
+          it.fill(id(idle_color));
+          it.image(it.get_width() / 2, it.get_height() / 2, id(casita_timer_finished), ImageAlign::CENTER);
+          id(draw_battery).execute(false);
+      - id: error_page
+        lambda: |-
+          it.fill(id(error_color));
+          it.image(it.get_width() / 2, it.get_height() / 2, id(casita_error), ImageAlign::CENTER);
+          id(draw_battery).execute(false);
+      - id: no_ha_page
+        lambda: |-
+          it.image(it.get_width() / 2, it.get_height() / 2, id(error_no_ha), ImageAlign::CENTER);
+          id(draw_battery).execute(false);
+      - id: no_wifi_page
+        lambda: |-
+          it.image(it.get_width() / 2, it.get_height() / 2, id(error_no_wifi), ImageAlign::CENTER);
+          id(draw_battery).execute(false);
+      - id: initializing_page
+        lambda: |-
+          it.fill(id(loading_color));
+          it.image(it.get_width() / 2, it.get_height() / 2, id(casita_initializing), ImageAlign::CENTER);
+          id(draw_battery).execute(false);
+      - id: muted_page
+        lambda: |-
+          it.fill(Color::BLACK);
+          id(draw_timer_timeline).execute();
+          id(draw_active_timer_widget).execute();
+          id(draw_battery).execute(false);
 
 # I2C bus — ES8311 DAC (0x18), ES7210 ADC (0x40), CST816S touch (0x15), BQ27220 battery (0x55), BMI270 IMU (0x68)
 i2c:
@@ -134,155 +250,50 @@ sensor:
             const float mag = sqrtf(gx * gx + gy * gy + gz * gz);
             if (mag > 30.0f) {  // deg/s; tune to taste
               id(backlight_activity).execute();
-              id(motion_pulse).execute();
             }
           }
 
-  # BQ27220 battery fuel gauge (level drives the on-screen battery arc).
+  # BQ27220 battery fuel gauge. The level is shown on screen; the extra
+  # diagnostics are disabled by default.
   - platform: bq27220
     i2c_id: i2c_bus
     address: 0x55
-    update_interval: 60s
+    update_interval: 15s
     battery_level:
-      name: "Battery"
+      name: Battery
+      id: battery_level
+      # Current is published before the level, so the power state here is fresh.
       on_value:
-        - lvgl.arc.update:
-            id: battery_arc
-            value: !lambda "return x;"
-        - lvgl.arc.update:
-            id: battery_arc
-            indicator:
-              arc_color: !lambda |-
-                if (x < 20) return lv_color_hex(0xFF3333);
-                if (x < 50) return lv_color_hex(0xFFAA00);
-                return lv_color_hex(0x33FF33);
+        - lambda: |-
+            const int level = (int) roundf(x);
+            const float current = id(battery_current).state;
+            const int power = current > 0.02f ? 2 : (current > -0.02f ? 1 : 0);
+            if (level != id(battery_shown_level) || power != id(battery_shown_power)) {
+              id(battery_shown_level) = level;
+              id(battery_shown_power) = power;
+              id(draw_display).execute();
+            }
     voltage:
-      name: "Battery Voltage"
+      name: Battery Voltage
     current:
-      name: "Battery Current"
-      # Positive current = charging; toggle the on-screen charging bolt.
-      on_value:
-        - if:
-            condition:
-              lambda: "return x > 0.02;"
-            then:
-              - lvgl.widget.show: charge_label
-            else:
-              - lvgl.widget.hide: charge_label
+      name: Battery Current
+      id: battery_current
+      disabled_by_default: true
     remaining_capacity:
-      name: "Battery Remaining"
+      name: Battery Remaining
+      disabled_by_default: true
     full_charge_capacity:
-      name: "Battery Full Capacity"
+      name: Battery Full Capacity
+      disabled_by_default: true
     temperature:
-      name: "Battery Temperature"
+      name: Battery Temperature
+      disabled_by_default: true
     time_to_empty:
-      name: "Time to Empty"
+      name: Time to Empty
+      disabled_by_default: true
     state_of_health:
-      name: "Battery Health"
-
-time:
-  - platform: homeassistant
-    id: ha_time
-    on_time_sync:
-      - script.execute: update_clock
-    on_time:
-      - seconds: 0
-        then:
-          - script.execute: update_clock
-
-lvgl:
-  displays:
-    - round_display
-  touchscreens:
-    - ts
-  pages:
-    - id: clock_page
-      bg_color: 0x000000
-      widgets:
-        # Battery level as a ring around the rim (color set from battery_level).
-        - arc:
-            id: battery_arc
-            align: CENTER
-            width: 352
-            height: 352
-            arc_width: 12
-            min_value: 0
-            max_value: 100
-            value: 100
-            adjustable: false
-            arc_color: 0x202020
-            indicator:
-              arc_color: 0x33FF33
-              arc_width: 12
-        # Voice-assistant state ring (inside the battery rim): hidden when idle,
-        # cyan while listening, purple while speaking.
-        - arc:
-            id: voice_ring
-            align: CENTER
-            width: 324
-            height: 324
-            arc_width: 6
-            min_value: 0
-            max_value: 100
-            value: 100
-            adjustable: false
-            start_angle: 0
-            end_angle: 360
-            hidden: true
-            arc_color: 0x000000
-            indicator:
-              arc_color: 0x33AAFF
-              arc_width: 6
-        # Motion pulse: a ripple that expands from the centre out to the rim
-        # whenever the device is moved (triggered from the gyroscope handler).
-        - arc:
-            id: pulse_ring
-            align: CENTER
-            width: 120
-            height: 120
-            arc_width: 6
-            min_value: 0
-            max_value: 100
-            value: 100
-            adjustable: false
-            start_angle: 0
-            end_angle: 360
-            hidden: true
-            arc_color: 0x000000
-            indicator:
-              arc_color: 0x66CCFF
-              arc_width: 6
-        - label:
-            id: time_label
-            text: "--:--"
-            align: CENTER
-            y: -20
-            text_font: montserrat_48
-            text_color: 0xFFFFFF
-        - label:
-            id: date_label
-            text: ""
-            align: CENTER
-            y: 30
-            text_font: montserrat_24
-            text_color: 0xAAAAAA
-        # Charging indicator (lightning bolt) shown while the battery is charging.
-        - label:
-            id: charge_label
-            text: "\uF0E7"
-            align: CENTER
-            y: 72
-            text_font: montserrat_24
-            text_color: 0x33FF33
-            hidden: true
-        - label:
-            id: mute_label
-            text: "MUTE"
-            align: CENTER
-            y: 100
-            text_font: montserrat_24
-            text_color: 0xFF4444
-            hidden: true
+      name: Battery Health
+      disabled_by_default: true
 
 # Single I2S bus shared by microphone (RX) and speaker (TX)
 i2s_audio:
@@ -330,61 +341,60 @@ speaker:
 media_player:
   - platform: speaker
     id: speaker_mp
-    name: "${friendly_name}"
+    name: None
     volume_min: 0.0
     volume_max: 1.0
     files:
       - id: timer_finished_sound
         file: https://github.com/esphome/home-assistant-voice-pe/raw/dev/sounds/timer_finished.flac
-      - id: error_sound
-        file: https://github.com/esphome/home-assistant-voice-pe/raw/dev/sounds/center_button_press.flac
-    on_announcement:
-      # Speaker is announcing (TTS response): show the purple speaking ring.
-      - micro_wake_word.stop:
-      - lvgl.widget.show: voice_ring
-      - lvgl.arc.update:
-          id: voice_ring
-          indicator:
-            arc_color: 0x9B59FF
-    on_idle:
-      # Announcement finished: hide the speaking ring. Only resume wake-word
-      # detection when not muted, so a finished announcement can't un-mute.
-      - if:
-          condition:
-            switch.is_off: mute_switch
-          then:
-            - micro_wake_word.start:
-      - lvgl.widget.hide: voice_ring
     announcement_pipeline:
       speaker: spk
       format: FLAC
       sample_rate: 48000
       num_channels: 1
+    on_announcement:
+      # Stop the wake word (mWW or VA) if the mic is capturing
+      - if:
+          condition:
+            - microphone.is_capturing:
+          then:
+            - script.execute: stop_wake_word
+            # Ensure VA stops before moving on
+            - if:
+                condition:
+                  - lambda: return id(wake_word_engine_location).current_option() == "In Home Assistant";
+                then:
+                  - wait_until:
+                      - not:
+                          voice_assistant.is_running:
+      # Since VA isn't running, this is user-initiated media playback. Draw the mute display
+      - if:
+          condition:
+            not:
+              voice_assistant.is_running:
+          then:
+            - lambda: id(voice_assistant_phase) = ${voice_assist_muted_phase_id};
+            - script.execute: draw_display
+    on_idle:
+      # Since VA isn't running, this is the end of user-initiated media playback. Restart the wake word.
+      - if:
+          condition:
+            not:
+              voice_assistant.is_running:
+          then:
+            - script.execute: start_wake_word
+            - script.execute: set_idle_or_mute_phase
+            - script.execute: draw_display
 
-# GPIO48 powers the ES8311/ES7210 codec pair (v1.2 only — handled in on_boot)
-switch:
-  - platform: gpio
-    name: "Codec Power"
-    id: codec_power
-    pin: GPIO48
-    restore_mode: ALWAYS_ON
-    entity_category: diagnostic
-    internal: true
-
-  # Mute — stops wake word detection; Touch Pad 1 (GPIO7) toggles this
-  - platform: template
-    name: "Mute"
-    id: mute_switch
-    optimistic: true
-    # Always boot unmuted so a reboot restores listening; mute is a momentary
-    # privacy action, not a state that should survive a power cycle.
-    restore_mode: ALWAYS_OFF
-    on_turn_on:
-      - micro_wake_word.stop:
-      - lvgl.widget.show: mute_label
-    on_turn_off:
-      - micro_wake_word.start:
-      - lvgl.widget.hide: mute_label
+micro_wake_word:
+  id: mww
+  models:
+    - okay_nabu
+    - hey_mycroft
+    - hey_jarvis
+  on_wake_word_detected:
+    - voice_assistant.start:
+        wake_word: !lambda return wake_word;
 
 voice_assistant:
   id: va
@@ -396,63 +406,218 @@ voice_assistant:
   noise_suppression_level: 2
   auto_gain: 31dBFS
   volume_multiplier: 1.0
-  on_client_connected:
+  # The green mic LED is on only while the device is capturing the user's voice.
+  on_listening:
+    - light.turn_on: mic_led
+    - script.execute: backlight_activity
+    - lambda: id(voice_assistant_phase) = ${voice_assist_listening_phase_id};
+    - text_sensor.template.publish:
+        id: text_request
+        state: "..."
+    - text_sensor.template.publish:
+        id: text_response
+        state: "..."
+    - script.execute: draw_display
+  on_stt_vad_end:
+    - light.turn_off: mic_led
+    - lambda: id(voice_assistant_phase) = ${voice_assist_thinking_phase_id};
+    - script.execute: draw_display
+  on_stt_end:
+    - text_sensor.template.publish:
+        id: text_request
+        state: !lambda return x;
+    - script.execute: draw_display
+  on_tts_start:
+    - light.turn_off: mic_led
+    - script.execute: backlight_activity
+    - text_sensor.template.publish:
+        id: text_response
+        state: !lambda return x;
+    - lambda: id(voice_assistant_phase) = ${voice_assist_replying_phase_id};
+    - script.execute: draw_display
+  on_end:
+    - light.turn_off: mic_led
+    - script.execute: backlight_activity
+    # Wait a short amount of time to see if an announcement starts
+    - wait_until:
+        condition:
+          - media_player.is_announcing:
+        timeout: 0.5s
+    # Announcement is finished and the I2S bus is free
+    - wait_until:
+        - and:
+            - not:
+                media_player.is_announcing:
+            - not:
+                speaker.is_playing:
+    # Restart only mWW if enabled; streaming wake words automatically restart
     - if:
         condition:
-          switch.is_off: mute_switch
+          - lambda: return id(wake_word_engine_location).current_option() == "On device";
         then:
+          - lambda: id(va).set_use_wake_word(false);
           - micro_wake_word.start:
-  on_client_disconnected:
-    - micro_wake_word.stop:
-  # Green mic LED = privacy/"listening" indicator: on only while capturing the
-  # user's voice, off once the device starts speaking (TTS). Each voice event
-  # also wakes the display via the backlight_activity script.
-  on_listening:
-    - light.turn_on:
-        id: mic_led
-    - script.execute: backlight_activity
-    - lvgl.widget.show: voice_ring
-    - lvgl.arc.update:
-        id: voice_ring
-        indicator:
-          arc_color: 0x33AAFF
-  on_tts_start:
-    - light.turn_off:
-        id: mic_led
-    - script.execute: backlight_activity
-  on_end:
-    - light.turn_off:
-        id: mic_led
-    - script.execute: backlight_activity
-  on_timer_finished:
-    - media_player.speaker.play_on_device_media_file:
-        media_file: timer_finished_sound
-        announcement: true
+    # A screen tap starts a single pipeline, so the streaming wake word must be restarted here.
+    - if:
+        condition:
+          and:
+            - lambda: return id(wake_word_engine_location).current_option() == "In Home Assistant";
+            - not:
+                voice_assistant.is_running:
+        then:
+          - lambda: id(va).set_use_wake_word(true);
+          - voice_assistant.start_continuous:
+    - script.execute: set_idle_or_mute_phase
+    - script.execute: draw_display
+    # Clear text sensors
+    - text_sensor.template.publish:
+        id: text_request
+        state: ""
+    - text_sensor.template.publish:
+        id: text_response
+        state: ""
   on_error:
-    - light.turn_off:
-        id: mic_led
-    - lvgl.widget.hide: voice_ring
-    # Shared I2S bus: after an error the pipeline goes idle and wake-word capture
-    # (mic RX) restarts. Let it fully start, then stop it and let the bus settle
-    # so the speaker (TX) can play the "didn't catch that" sound without the mic
-    # and speaker contending for the bus. Stopping mww mid-startup doesn't release
-    # the bus in time, so wait it out first. The speaker's on_idle restarts
-    # wake-word detection after the sound finishes.
-    - delay: 600ms
-    - micro_wake_word.stop:
-    - delay: 250ms
-    - media_player.speaker.play_on_device_media_file:
-        media_file: error_sound
-        announcement: true
-  on_idle:
-    - lvgl.widget.hide: voice_ring
+    - light.turn_off: mic_led
+    - if:
+        condition:
+          lambda: return !id(init_in_progress);
+        then:
+          - lambda: id(voice_assistant_phase) = ${voice_assist_error_phase_id};
+          - script.execute: draw_display
+          - delay: 1s
+          - if:
+              condition:
+                switch.is_off: mute
+              then:
+                - lambda: id(voice_assistant_phase) = ${voice_assist_idle_phase_id};
+              else:
+                - lambda: id(voice_assistant_phase) = ${voice_assist_muted_phase_id};
+          - script.execute: draw_display
+  on_client_connected:
+    - lambda: id(init_in_progress) = false;
+    - script.execute: start_wake_word
+    - script.execute: set_idle_or_mute_phase
+    - script.execute: draw_display
+  on_client_disconnected:
+    - script.execute: stop_wake_word
+    - lambda: id(voice_assistant_phase) = ${voice_assist_not_ready_phase_id};
+    - script.execute: draw_display
+  on_timer_started:
+    - script.execute: draw_display
+  on_timer_cancelled:
+    - script.execute: draw_display
+  on_timer_updated:
+    - script.execute: draw_display
+  on_timer_tick:
+    - script.execute: draw_display
+  on_timer_finished:
+    - script.execute: backlight_activity
+    - switch.turn_on: timer_ringing
+    - wait_until:
+        media_player.is_announcing:
+    - lambda: id(voice_assistant_phase) = ${voice_assist_timer_finished_phase_id};
+    - script.execute: draw_display
 
-micro_wake_word:
-  id: mww
-  models:
-    - model: okay_nabu
-  on_wake_word_detected:
-    - voice_assistant.start:
+# GPIO48 powers the ES8311/ES7210 codec pair (v1.2 only — handled in on_boot)
+switch:
+  - platform: gpio
+    name: "Codec Power"
+    id: codec_power
+    pin: GPIO48
+    restore_mode: ALWAYS_ON
+    entity_category: diagnostic
+    internal: true
+  - platform: template
+    name: Mute
+    id: mute
+    icon: "mdi:microphone-off"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    entity_category: config
+    on_turn_off:
+      - microphone.unmute:
+      - lambda: id(voice_assistant_phase) = ${voice_assist_idle_phase_id};
+      - script.execute: draw_display
+    on_turn_on:
+      - microphone.mute:
+      - lambda: id(voice_assistant_phase) = ${voice_assist_muted_phase_id};
+      - script.execute: draw_display
+  - platform: template
+    id: timer_ringing
+    optimistic: true
+    internal: true
+    restore_mode: ALWAYS_OFF
+    on_turn_off:
+      # Turn off the repeat mode and disable the pause between playlist items
+      - lambda: |-
+              id(speaker_mp)
+                ->make_call()
+                .set_command(media_player::MediaPlayerCommand::MEDIA_PLAYER_COMMAND_REPEAT_OFF)
+                .set_announcement(true)
+                .perform();
+              id(speaker_mp)->set_playlist_delay_ms(speaker::AudioPipelineType::ANNOUNCEMENT, 0);
+      # Stop playing the alarm
+      - media_player.stop:
+          announcement: true
+    on_turn_on:
+      # Turn on the repeat mode and pause for 1000 ms between playlist items/repeats
+      - lambda: |-
+            id(speaker_mp)
+              ->make_call()
+              .set_command(media_player::MediaPlayerCommand::MEDIA_PLAYER_COMMAND_REPEAT_ONE)
+              .set_announcement(true)
+              .perform();
+            id(speaker_mp)->set_playlist_delay_ms(speaker::AudioPipelineType::ANNOUNCEMENT, 1000);
+      - media_player.speaker.play_on_device_media_file:
+          media_file: timer_finished_sound
+          announcement: true
+      - delay: 15min
+      - switch.turn_off: timer_ringing
+
+select:
+  - platform: template
+    entity_category: config
+    name: Wake word engine location
+    id: wake_word_engine_location
+    icon: "mdi:account-voice"
+    optimistic: true
+    restore_value: true
+    options:
+      - In Home Assistant
+      - On device
+    initial_option: On device
+    on_value:
+      - if:
+          condition:
+            lambda: return !id(init_in_progress);
+          then:
+            - wait_until:
+                lambda: return id(voice_assistant_phase) == ${voice_assist_muted_phase_id} || id(voice_assistant_phase) == ${voice_assist_idle_phase_id};
+            - if:
+                condition:
+                  lambda: return x == "In Home Assistant";
+                then:
+                  - micro_wake_word.stop
+                  - delay: 500ms
+                  - if:
+                      condition:
+                        switch.is_off: mute
+                      then:
+                        - lambda: id(va).set_use_wake_word(true);
+                        - voice_assistant.start_continuous:
+            - if:
+                condition:
+                  lambda: return x == "On device";
+                then:
+                  - lambda: id(va).set_use_wake_word(false);
+                  - voice_assistant.stop
+                  - delay: 500ms
+                  - if:
+                      condition:
+                        switch.is_off: mute
+                      then:
+                        - micro_wake_word.start
+
 # Housing capacitive touch: single pad on GPIO7 (matches stock firmware).
 # Set setup_mode: true to log raw/benchmark values if you need to retune.
 esp32_touch:
@@ -461,55 +626,313 @@ esp32_touch:
   measurement_duration: 1ms
 
 binary_sensor:
+  # Screen tap: stop a ringing timer, otherwise start talking (or stop a running request).
   - platform: touchscreen
-    name: "Screen Touch"
     id: screen_touch
+    internal: true
     touchscreen_id: ts
     x_min: 0
     x_max: 360
     y_min: 0
     y_max: 360
     on_press:
+      - script.execute: backlight_activity
       - if:
           condition:
-            voice_assistant.is_running:
+            switch.is_on: timer_ringing
           then:
-            - voice_assistant.stop:
+            - switch.turn_off: timer_ringing
           else:
-            - voice_assistant.start:
+            - if:
+                condition:
+                  lambda: |-
+                    return id(voice_assistant_phase) == ${voice_assist_listening_phase_id} ||
+                           id(voice_assistant_phase) == ${voice_assist_thinking_phase_id} ||
+                           id(voice_assistant_phase) == ${voice_assist_replying_phase_id};
+                then:
+                  - voice_assistant.stop:
+                else:
+                  - if:
+                      condition:
+                        lambda: return id(voice_assistant_phase) == ${voice_assist_idle_phase_id};
+                      then:
+                        - script.execute: stop_wake_word
+                        - wait_until:
+                            condition:
+                              not:
+                                voice_assistant.is_running:
+                            timeout: 2s
+                        - voice_assistant.start:
 
+  # BOOT pinhole on the base: hold 10 s for a factory reset, as on the other devices.
   - platform: gpio
-    name: "Boot Button"
+    id: boot_button
+    internal: true
     pin:
       number: GPIO0
+      ignore_strapping_warning: true
+      mode: INPUT_PULLUP
       inverted: true
-      mode:
-        input: true
-        pullup: true
-    on_press:
-      - voice_assistant.start:
-    on_release:
-      - voice_assistant.stop:
+    on_multi_click:
+      - timing:
+          - ON for at least 10s
+        then:
+          - button.press: factory_reset_btn
 
-  # A short tap toggles mute. Threshold 10000: idle noise stays < ~2800, a
-  # finger press produces 4000-40000 (raise if taps are missed, lower if mute
-  # self-triggers). The electrode is on the flex at FPC1 — if unplugged the pad
-  # reads a saturated value and won't register.
+  # Housing touch pad tap: stop a ringing timer, otherwise toggle Mute. Threshold
+  # 10000: idle noise stays < ~2800, a finger press produces 4000-40000. The
+  # electrode is on the flex at FPC1; if unplugged the pad won't register.
   - platform: esp32_touch
-    name: "Touch Pad"
     id: housing_touch
+    internal: true
     pin: GPIO7
     threshold: 10000
     on_click:
       min_length: 50ms
       max_length: 2s
       then:
-        - switch.toggle: mute_switch
         - script.execute: backlight_activity
+        - if:
+            condition:
+              switch.is_on: timer_ringing
+            then:
+              - switch.turn_off: timer_ringing
+            else:
+              - switch.toggle: mute
 
-# Display backlight: full brightness on activity, dim to 15% after 15s idle.
-# Any activity (screen touch, voice interaction, pad tap, boot) restarts the timer.
+  - platform: template
+    name: Charging
+    device_class: battery_charging
+    lambda: return id(battery_current).state > 0.02f;
+
+  # On battery the device always draws about 0.1 A; on USB or the magnetic base
+  # the current is ~0 when full and positive while charging.
+  - platform: template
+    name: Plugged in
+    device_class: plug
+    lambda: return id(battery_current).state > -0.02f;
+
 script:
+  - id: draw_display
+    then:
+      - if:
+          condition:
+            lambda: return !id(init_in_progress);
+          then:
+            - if:
+                condition:
+                  wifi.connected:
+                then:
+                  - if:
+                      condition:
+                        api.connected:
+                      then:
+                        - lambda: |
+                            switch(id(voice_assistant_phase)) {
+                              case ${voice_assist_listening_phase_id}:
+                                id(round_display).show_page(listening_page);
+                                id(round_display).update();
+                                break;
+                              case ${voice_assist_thinking_phase_id}:
+                                id(round_display).show_page(thinking_page);
+                                id(round_display).update();
+                                break;
+                              case ${voice_assist_replying_phase_id}:
+                                id(round_display).show_page(replying_page);
+                                id(round_display).update();
+                                break;
+                              case ${voice_assist_error_phase_id}:
+                                id(round_display).show_page(error_page);
+                                id(round_display).update();
+                                break;
+                              case ${voice_assist_muted_phase_id}:
+                                id(round_display).show_page(muted_page);
+                                id(round_display).update();
+                                break;
+                              case ${voice_assist_not_ready_phase_id}:
+                                id(round_display).show_page(no_ha_page);
+                                id(round_display).update();
+                                break;
+                              case ${voice_assist_timer_finished_phase_id}:
+                                id(round_display).show_page(timer_finished_page);
+                                id(round_display).update();
+                                break;
+                              default:
+                                id(round_display).show_page(idle_page);
+                                id(round_display).update();
+                            }
+                      else:
+                        - display.page.show: no_ha_page
+                        - component.update: round_display
+                else:
+                  - display.page.show: no_wifi_page
+                  - component.update: round_display
+          else:
+            - display.page.show: initializing_page
+            - component.update: round_display
+
+  - id: fetch_first_active_timer
+    then:
+      - lambda: |
+          const auto &timers = id(va).get_timers();
+          auto output_timer = *timers.begin();
+          for (const auto &timer : timers) {
+            if (timer.is_active && timer.seconds_left <= output_timer.seconds_left) {
+              output_timer = timer;
+            }
+          }
+          id(global_first_active_timer) = output_timer;
+  - id: check_if_timers_active
+    then:
+      - lambda: |
+          const auto &timers = id(va).get_timers();
+          bool output = false;
+          for (const auto &timer : timers) {
+            if (timer.is_active) {
+              output = true;
+            }
+          }
+          id(global_is_timer_active) = output;
+  - id: fetch_first_timer
+    then:
+      - lambda: |
+          const auto &timers = id(va).get_timers();
+          auto output_timer = *timers.begin();
+          for (const auto &timer : timers) {
+            if (timer.seconds_left <= output_timer.seconds_left) {
+              output_timer = timer;
+            }
+          }
+          id(global_first_timer) = output_timer;
+  - id: check_if_timers
+    then:
+      - lambda: |
+          const auto &timers = id(va).get_timers();
+          bool output = false;
+          for (const auto &timer : timers) {
+            if (timer.is_active) {
+              output = true;
+            }
+          }
+          id(global_is_timer) = output;
+
+  # Timer bar near the bottom of the circle (160 px wide so it stays inside the round screen)
+  - id: draw_timer_timeline
+    then:
+      - lambda: |
+          id(check_if_timers_active).execute();
+          id(check_if_timers).execute();
+          if (id(global_is_timer_active)){
+            id(fetch_first_active_timer).execute();
+            int active_pixels = round( 160 * id(global_first_active_timer).seconds_left / max(id(global_first_active_timer).total_seconds , static_cast<uint32_t>(1)) );
+            if (active_pixels > 0){
+              id(round_display).filled_rectangle(100 , 324 , 160 , 12 , Color::WHITE );
+              id(round_display).filled_rectangle(100 , 325 , active_pixels , 10 , id(active_timer_color) );
+            }
+          } else if (id(global_is_timer)){
+            id(fetch_first_timer).execute();
+            int active_pixels = round( 160 * id(global_first_timer).seconds_left / max(id(global_first_timer).total_seconds , static_cast<uint32_t>(1)));
+            if (active_pixels > 0){
+              id(round_display).filled_rectangle(100 , 324 , 160 , 12 , Color::WHITE );
+              id(round_display).filled_rectangle(100 , 325 , active_pixels , 10 , id(paused_timer_color) );
+            }
+          }
+  - id: draw_active_timer_widget
+    then:
+      - lambda: |
+          id(check_if_timers_active).execute();
+          if (id(global_is_timer_active)){
+            id(round_display).filled_rectangle(115 , 40 , 130 , 44 , Color::WHITE );
+            id(round_display).rectangle(115 , 40 , 130 , 44 , Color::BLACK );
+
+            id(fetch_first_active_timer).execute();
+            int hours_left = floor(id(global_first_active_timer).seconds_left / 3600);
+            int minutes_left = floor((id(global_first_active_timer).seconds_left - hours_left * 3600) / 60);
+            int seconds_left = id(global_first_active_timer).seconds_left - hours_left * 3600 - minutes_left * 60 ;
+            auto display_hours = (hours_left < 10 ? "0" : "") + std::to_string(hours_left);
+            auto display_minute = (minutes_left < 10 ? "0" : "") + std::to_string(minutes_left);
+            auto display_seconds = (seconds_left  < 10 ? "0" : "") + std::to_string(seconds_left) ;
+
+            std::string display_string = "";
+            if (hours_left > 0) {
+              display_string = display_hours + ":" + display_minute;
+            } else {
+              display_string = display_minute + ":" + display_seconds;
+            }
+            id(round_display).printf(180, 62, id(font_timer), Color::BLACK, TextAlign::CENTER, "%s", display_string.c_str());
+          }
+  # Battery icon and percentage at the top of the screen. A bolt replaces the
+  # battery icon on external power (charging or full); both turn red below 20% on battery.
+  - id: draw_battery
+    parameters:
+      light_background: bool
+    then:
+      - lambda: |
+          const float level = id(battery_level).state;
+          if (std::isnan(level)) {
+            return;
+          }
+          // mdi:battery-outline, -10 ... -90, battery
+          static const char *const BATTERY[] = {
+              "\U000F008E", "\U000F007A", "\U000F007B", "\U000F007C", "\U000F007D", "\U000F007E",
+              "\U000F007F", "\U000F0080", "\U000F0081", "\U000F0082", "\U000F0079"};
+          static const char *const LIGHTNING_BOLT = "\U000F140B";
+          const bool plugged_in = id(battery_current).state > -0.02f;
+          const int step = std::max(0, std::min(10, (int) roundf(level / 10.0f)));
+          Color color = light_background ? Color::BLACK : Color::WHITE;
+          if (!plugged_in && level < 20) {
+            color = id(battery_low_color);
+          }
+          id(round_display).print(178, 22, id(font_battery_icon), color, TextAlign::CENTER_RIGHT,
+                                  plugged_in ? LIGHTNING_BOLT : BATTERY[step]);
+          id(round_display).printf(180, 22, id(font_battery), color, TextAlign::CENTER_LEFT, "%.0f%%", level);
+  # Starts either mWW or the streaming wake word, depending on the configured location
+  - id: start_wake_word
+    then:
+      - if:
+          condition:
+            and:
+              - not:
+                  - voice_assistant.is_running:
+              - lambda: return id(wake_word_engine_location).current_option() == "On device";
+          then:
+            - lambda: id(va).set_use_wake_word(false);
+            - micro_wake_word.start:
+      - if:
+          condition:
+            and:
+              - not:
+                  - voice_assistant.is_running:
+              - lambda: return id(wake_word_engine_location).current_option() == "In Home Assistant";
+          then:
+            - lambda: id(va).set_use_wake_word(true);
+            - voice_assistant.start_continuous:
+  # Stops either mWW or the streaming wake word, depending on the configured location
+  - id: stop_wake_word
+    then:
+      - if:
+          condition:
+            lambda: return id(wake_word_engine_location).current_option() == "In Home Assistant";
+          then:
+            - lambda: id(va).set_use_wake_word(false);
+            - voice_assistant.stop:
+      - if:
+          condition:
+            lambda: return id(wake_word_engine_location).current_option() == "On device";
+          then:
+            - micro_wake_word.stop:
+  # Set the voice assistant phase to idle or muted, depending on if the software mute switch is activated
+  - id: set_idle_or_mute_phase
+    then:
+      - if:
+          condition:
+            switch.is_off: mute
+          then:
+            - lambda: id(voice_assistant_phase) = ${voice_assist_idle_phase_id};
+          else:
+            - lambda: id(voice_assistant_phase) = ${voice_assist_muted_phase_id};
+
+  # Battery device: full brightness on activity, dim to 15% after 15 s idle.
   - id: backlight_activity
     mode: restart
     then:
@@ -523,53 +946,11 @@ script:
           brightness: 15%
           transition_length: 1s
 
-  # Refresh the clock face: 12-hour time with AM/PM plus the date.
-  - id: update_clock
-    then:
-      - lvgl.label.update:
-          id: time_label
-          text: !lambda return id(ha_time).now().strftime("%I:%M %p");
-      - lvgl.label.update:
-          id: date_label
-          text: !lambda return id(ha_time).now().strftime("%a, %b %d");
-
-  # Motion pulse: expand + fade a ring from the centre out to the rim.
-  - id: motion_pulse
-    mode: single
-    then:
-      - lvgl.widget.update:
-          id: pulse_ring
-          hidden: false
-          opa: 100%
-          width: 120
-          height: 120
-      - delay: 60ms
-      - lvgl.widget.update:
-          id: pulse_ring
-          width: 210
-          height: 210
-          opa: 60%
-      - delay: 60ms
-      - lvgl.widget.update:
-          id: pulse_ring
-          width: 300
-          height: 300
-          opa: 30%
-      - delay: 60ms
-      - lvgl.widget.update:
-          id: pulse_ring
-          width: 352
-          height: 352
-          opa: 10%
-      - delay: 60ms
-      - lvgl.widget.update:
-          id: pulse_ring
-          hidden: true
-
 light:
   - platform: monochromatic
-    name: "Display Backlight"
+    name: Screen
     id: display_backlight
+    icon: "mdi:television"
     output: backlight_output
     default_transition_length: 0s
     restore_mode: ALWAYS_ON
@@ -597,10 +978,185 @@ output:
       number: GPIO43
       inverted: true
 
-# Magnetic connector UART (5 V + serial, for expansion accessories)
-# v1.2: U1RXD = GPIO4, U1TXD = GPIO5
-uart:
-  - id: magnetic_uart
-    tx_pin: GPIO5
-    rx_pin: GPIO4
-    baud_rate: 115200
+globals:
+  - id: init_in_progress
+    type: bool
+    restore_value: false
+    initial_value: "true"
+  - id: voice_assistant_phase
+    type: int
+    restore_value: false
+    initial_value: ${voice_assist_not_ready_phase_id}
+  - id: global_first_active_timer
+    type: voice_assistant::Timer
+    restore_value: false
+  - id: global_is_timer_active
+    type: bool
+    restore_value: false
+  - id: global_first_timer
+    type: voice_assistant::Timer
+    restore_value: false
+  - id: global_is_timer
+    type: bool
+    restore_value: false
+  # Last battery level and power state drawn (0 battery, 1 plugged in, 2 charging)
+  - id: battery_shown_level
+    type: int
+    restore_value: false
+    initial_value: "-1"
+  - id: battery_shown_power
+    type: int
+    restore_value: false
+    initial_value: "-1"
+
+# The shared 320x240 illustrations, scaled to 240x180 so they fit inside the round screen.
+image:
+  - platform: file
+    file: ${error_illustration_file}
+    id: casita_error
+    resize: 240x180
+    type: RGB
+    transparency: alpha_channel
+  - platform: file
+    file: ${idle_illustration_file}
+    id: casita_idle
+    resize: 240x180
+    type: RGB
+    transparency: alpha_channel
+  - platform: file
+    file: ${listening_illustration_file}
+    id: casita_listening
+    resize: 240x180
+    type: RGB
+    transparency: alpha_channel
+  - platform: file
+    file: ${thinking_illustration_file}
+    id: casita_thinking
+    resize: 240x180
+    type: RGB
+    transparency: alpha_channel
+  - platform: file
+    file: ${replying_illustration_file}
+    id: casita_replying
+    resize: 240x180
+    type: RGB
+    transparency: alpha_channel
+  - platform: file
+    file: ${timer_finished_illustration_file}
+    id: casita_timer_finished
+    resize: 240x180
+    type: RGB
+    transparency: alpha_channel
+  - platform: file
+    file: ${loading_illustration_file}
+    id: casita_initializing
+    resize: 240x180
+    type: RGB
+    transparency: alpha_channel
+  - platform: file
+    file: https://github.com/esphome/wake-word-voice-assistants/raw/main/error_box_illustrations/error-no-wifi.png
+    id: error_no_wifi
+    resize: 240x180
+    type: RGB
+    transparency: alpha_channel
+  - platform: file
+    file: https://github.com/esphome/wake-word-voice-assistants/raw/main/error_box_illustrations/error-no-ha.png
+    id: error_no_ha
+    resize: 240x180
+    type: RGB
+    transparency: alpha_channel
+
+font:
+  - file:
+      type: gfonts
+      family: ${font_family}
+      weight: 300
+      italic: true
+    id: font_request
+    size: 15
+    glyphsets:
+      - ${font_glyphsets}
+  - file:
+      type: gfonts
+      family: ${font_family}
+      weight: 300
+    id: font_response
+    size: 15
+    glyphsets:
+      - ${font_glyphsets}
+  - file:
+      type: gfonts
+      family: ${font_family}
+      weight: 300
+    id: font_timer
+    size: 30
+    glyphsets:
+      - ${font_glyphsets}
+  - file:
+      type: gfonts
+      family: ${font_family}
+      weight: 400
+    id: font_battery
+    size: 16
+    glyphs: "0123456789%"
+  - file:
+      type: web
+      url: https://github.com/Templarian/MaterialDesign-Webfont/raw/v7.4.47/fonts/materialdesignicons-webfont.ttf
+    id: font_battery_icon
+    size: 22
+    # mdi:battery-outline, -10 ... -90, battery; mdi:lightning-bolt
+    glyphs:
+      - "\U000F008E"
+      - "\U000F007A"
+      - "\U000F007B"
+      - "\U000F007C"
+      - "\U000F007D"
+      - "\U000F007E"
+      - "\U000F007F"
+      - "\U000F0080"
+      - "\U000F0081"
+      - "\U000F0082"
+      - "\U000F0079"
+      - "\U000F140B"
+
+# The text boxes on the round screen are narrower than on the S3-Box, so cut at 24 characters.
+text_sensor:
+  - id: text_request
+    platform: template
+    on_value:
+      lambda: |-
+        if(id(text_request).state.length()>24) {
+          std::string name = id(text_request).state.c_str();
+          std::string truncated = esphome::str_truncate(name.c_str(),23);
+          id(text_request).state = (truncated+"...").c_str();
+        }
+
+  - id: text_response
+    platform: template
+    on_value:
+      lambda: |-
+        if(id(text_response).state.length()>24) {
+          std::string name = id(text_response).state.c_str();
+          std::string truncated = esphome::str_truncate(name.c_str(),23);
+          id(text_response).state = (truncated+"...").c_str();
+        }
+
+color:
+  - id: idle_color
+    hex: ${idle_illustration_background_color}
+  - id: listening_color
+    hex: ${listening_illustration_background_color}
+  - id: thinking_color
+    hex: ${thinking_illustration_background_color}
+  - id: replying_color
+    hex: ${replying_illustration_background_color}
+  - id: loading_color
+    hex: ${loading_illustration_background_color}
+  - id: error_color
+    hex: ${error_illustration_background_color}
+  - id: active_timer_color
+    hex: "26ed3a"
+  - id: paused_timer_color
+    hex: "3b89e3"
+  - id: battery_low_color
+    hex: "ff3333"
