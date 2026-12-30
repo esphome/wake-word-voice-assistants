@@ -8,10 +8,14 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions: {}
+
 jobs:
   build-firmware:
     name: Build Firmware
     uses: esphome/workflows/.github/workflows/build.yml@025a1e6255610c498ed590403b7e510b69e474df  # 2026.4.1
+    permissions:
+      contents: read  # check out the configuration
     with:
       files: |
         m5stack-atom-echo/m5stack-atom-echo.minimal.factory.yaml
@@ -23,6 +27,8 @@ jobs:
   upload-to-release:
     name: Upload to Release
     runs-on: ubuntu-latest
+    permissions:
+      contents: write  # upload the release assets
     needs:
       - build-firmware
     steps:
@@ -40,7 +46,7 @@ jobs:
           md5sum m5stack-atom-echo-esp32.factory.bin | head -c 32 > ../../output/m5stack-atom-echo.minimal.factory.bin.md5
 
       - name: Upload files to release
-        uses: softprops/action-gh-release@v3.0.0
+        uses: softprops/action-gh-release@v3.0.6
         with:
           files: output/*
           tag_name: ${{ github.event.release.tag_name }}
