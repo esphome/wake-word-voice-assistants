@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   lock:
-    uses: esphome/workflows/.github/workflows/lock.yml@025a1e6255610c498ed590403b7e510b69e474df  # 2026.4.1
+    uses: esphome/workflows/.github/workflows/lock.yml@d15f17137d75eb3dd525f0d06ba531f93687bffc  # 2026.12.3
     with:
       pr-close-days: 1
       issue-close-days: 1
